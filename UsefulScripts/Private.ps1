@@ -12,9 +12,15 @@ $script:UsefulDependencies = [ordered]@{
 
 function Resolve-UsefulExecutable {
     param([Parameter(Mandatory)][string]$Name)
+    if ([IO.Path]::IsPathRooted($Name) -or $Name.Contains('\') -or $Name.Contains('/')) {
+        $file = Get-Item -LiteralPath $Name -ErrorAction Stop
+        if ($file.PSIsContainer) { throw "Executable path '$Name' is a directory." }
+        return $file.FullName
+    }
     $command = Get-Command ([Management.Automation.WildcardPattern]::Escape($Name)) -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $command) {
-        $hint = if ($script:UsefulDependencies.Contains($Name)) { $script:UsefulDependencies[$Name].Url } else { 'the tool vendor documentation' }
+        $dependencyName = if ($Name -eq 'python3') { 'python' } else { $Name }
+        $hint = if ($script:UsefulDependencies.Contains($dependencyName)) { $script:UsefulDependencies[$dependencyName].Url } else { 'the tool vendor documentation' }
         throw "Required executable '$Name' was not found on PATH. See $hint. Nothing is installed automatically."
     }
     $command.Source
@@ -26,16 +32,29 @@ function Invoke-UsefulNative {
         [Parameter(Mandatory)][string]$FilePath,
         [string[]]$ArgumentList = @(),
         [string]$WorkingDirectory,
-        [int[]]$SuccessExitCode = @(0)
+        [int[]]$SuccessExitCode = @(0),
+        [hashtable]$Environment = @{}
     )
     # Read-only native probes must still work inside a caller's -WhatIf scope.
     # Mutating native calls are gated by the public command's ShouldProcess.
     $WhatIfPreference = $false
     $executable = Resolve-UsefulExecutable $FilePath
+    if ($IsWindows -and [IO.Path]::GetExtension($executable) -in @('.cmd', '.bat')) {
+        foreach ($value in @($executable) + $ArgumentList) {
+            if ($value -match '[\x00-\x1f&|<>^()%!"]') {
+                throw "Unsafe command-interpreter characters cannot be passed to Windows batch target '$FilePath'. Use a native executable or arguments without batch metacharacters."
+            }
+        }
+    }
     $stderrPath = [IO.Path]::GetTempFileName()
     $pushed = $false
     $extensionSetting = $env:AZURE_EXTENSION_USE_DYNAMIC_INSTALL
+    $previousEnvironment = @{}
     try {
+        foreach ($name in $Environment.Keys) {
+            $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+            [Environment]::SetEnvironmentVariable($name, $Environment[$name], 'Process')
+        }
         if ($FilePath -eq 'az') { $env:AZURE_EXTENSION_USE_DYNAMIC_INSTALL = 'no' }
         if ($WorkingDirectory) {
             Push-Location -LiteralPath $WorkingDirectory -ErrorAction Stop
@@ -53,6 +72,9 @@ function Invoke-UsefulNative {
         $output
     }
     finally {
+        foreach ($name in $previousEnvironment.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process')
+        }
         if ($FilePath -eq 'az') { $env:AZURE_EXTENSION_USE_DYNAMIC_INSTALL = $extensionSetting }
         if ($pushed) { Pop-Location }
         Remove-Item -LiteralPath $stderrPath -Force -ErrorAction Stop
@@ -87,7 +109,8 @@ function Test-UsefulScriptDependency {
     [CmdletBinding()]
     param([ValidateSet('git', 'az', 'docker', 'dotnet', 'python', 'node', 'npm', 'kubectl', 'winget')][string[]]$Name = @('git', 'az', 'docker', 'dotnet', 'python', 'node', 'npm', 'kubectl'))
     foreach ($tool in $Name) {
-        $command = Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        $commandName = if ($tool -eq 'python' -and -not $IsWindows) { 'python3' } else { $tool }
+        $command = Get-Command $commandName -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         [pscustomobject]@{
             Name = $tool
             Available = $null -ne $command

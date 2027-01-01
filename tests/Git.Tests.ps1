@@ -65,6 +65,43 @@ Describe 'Safe Git workflows' {
         $branches | Should -Not -Contain 'merged'
     }
 
+    It 'uses literal local branch names despite tag collisions or a detached HEAD' {
+        $null = Invoke-FixtureGit @('-C', $repo, 'branch', 'collision')
+        $null = Invoke-FixtureGit @('-C', $repo, 'branch', 'heads/collision')
+        $null = Invoke-FixtureGit @('-C', $repo, 'tag', 'collision')
+        $null = Invoke-FixtureGit @('-C', $repo, 'switch', '--detach')
+        $candidates = @(Remove-GitBranches -Path $repo -ProtectedBranches @('main', 'heads/collision') -DryRun)
+        $candidates.Count | Should -Be 1
+        $candidates[0].Branch | Should -BeExactly 'collision'
+        $result = Remove-GitBranches -Path $repo -ProtectedBranches @('main', 'heads/collision') -Confirm:$false
+        $result.Branch | Should -BeExactly 'collision'
+        $refs = @(Invoke-FixtureGit @('-C', $repo, 'for-each-ref', '--format=%(refname)'))
+        $refs | Should -Not -Contain 'refs/heads/collision'
+        $refs | Should -Contain 'refs/heads/heads/collision'
+        $refs | Should -Contain 'refs/tags/collision'
+    }
+
+    It 'safely deletes branches merged into the selected base even when HEAD or their upstream is behind' {
+        $null = Invoke-FixtureGit @('-C', $repo, 'branch', 'behind')
+        $null = Invoke-FixtureGit @('-C', $repo, 'commit', '--allow-empty', '-m', 'base advance')
+        $null = Invoke-FixtureGit @('-C', $repo, 'branch', 'merged=topic')
+        $null = Invoke-FixtureGit @('-C', $repo, 'branch', '--set-upstream-to=behind', 'merged=topic')
+        $null = Invoke-FixtureGit @('-C', $repo, 'switch', 'behind')
+        $candidates = @(Remove-GitBranches -Path $repo -DryRun)
+        $candidates.Branch | Should -Contain 'merged=topic'
+        (Remove-GitBranches -Path $repo -Confirm:$false).Branch | Should -BeExactly 'merged=topic'
+        (Invoke-FixtureGit @('-C', $repo, 'branch', '--show-current')) | Should -Be 'behind'
+        @(Invoke-FixtureGit @('-C', $repo, 'for-each-ref', '--format=%(refname)', 'refs/heads/')) | Should -Not -Contain 'refs/heads/merged=topic'
+    }
+
+    It 'preserves the base branch as the first positional argument of gitprune' {
+        $null = Invoke-FixtureGit @('-C', $repo, 'branch', '-m', 'main', 'master')
+        $null = Invoke-FixtureGit @('-C', $repo, 'branch', 'merged')
+        $candidates = @(gitprune master -Path $repo -DryRun)
+        $candidates.Count | Should -Be 1
+        $candidates[0].Branch | Should -BeExactly 'merged'
+    }
+
     It 'does not mutate undo or pruning state during previews' {
         $before = Invoke-FixtureGit @('-C', $repo, 'rev-parse', 'HEAD')
         $null = Invoke-FixtureGit @('-C', $repo, 'commit', '--allow-empty', '-m', 'second')

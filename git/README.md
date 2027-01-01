@@ -65,6 +65,14 @@ Cleanup uses existing local merged state and does **not** fetch implicitly. Fetc
 first when needed. It protects the requested base, main/master/develop by default,
 and branches checked out in **any** linked worktree. There is no guessed fallback
 from `main` to `master`; a missing base is an error. Deletion uses `branch -d`.
+Candidates are literal refs under `refs/heads/`, so detached HEAD displays and tag
+name collisions cannot become deletion targets. Ancestry is rechecked against the
+selected base immediately before deletion. Process-local upstream overrides make
+Git's own `branch -d` use that same base, retaining Git's worktree/ref checks even
+when the current checkout or a candidate's stored upstream is behind. Stored
+configuration is unchanged. This requires Git 2.31+ (`--config-env` support).
+The legacy first positional argument is still the base branch:
+`gitprune master -Path C:\src\project -DryRun`.
 
 `Update-GitIndex` is retained only for intentionally reapplying ignore rules. It
 rebuilds the index and stages **all** working changes across discovered repositories;

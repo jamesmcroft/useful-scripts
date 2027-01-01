@@ -50,6 +50,30 @@ InModuleScope UsefulScripts {
             Should -Invoke Invoke-UsefulNative -Times 0
         }
 
+        It 'submits an approved quota increase with the explicit asynchronous boolean' {
+            Mock Invoke-UsefulJson { [pscustomobject]@{ name = 'quota' } } -ParameterFilter { $ArgumentList[0] -eq 'extension' }
+            Mock Invoke-UsefulJson { [pscustomobject]@{ properties = @{ limit = @{ value = 10 } } } } -ParameterFilter { $ArgumentList[0] -eq 'quota' }
+            (Resize-AzureQuotas -SubscriptionId fixture -Locations eastus -Type Compute -Family family -Quota 20 -Confirm:$false).Status | Should -Be 'Submitted'
+            Should -Invoke Invoke-UsefulNative -Times 1 -ParameterFilter {
+                $ArgumentList[0] -eq 'quota' -and $ArgumentList[1] -eq 'update' -and
+                $ArgumentList[[array]::IndexOf($ArgumentList, '--no-wait') + 1] -eq 'true'
+            }
+        }
+
+        It 'disables interactive parameter prompts in both deployment phases' {
+            $template = Join-Path $TestDrive 'deployment.json'
+            Set-Content -LiteralPath $template -Value '{}'
+            Mock Invoke-UsefulJson { [pscustomobject]@{ Status = 'fixture' } }
+            $null = Test-AzureDeployment -SubscriptionId fixture -ResourceGroup fixture -TemplateFile $template
+            Should -Invoke Invoke-UsefulJson -Times 2 -ParameterFilter {
+                $ArgumentList[0] -eq 'deployment' -and '--no-prompt' -in $ArgumentList -and
+                $ArgumentList[[array]::IndexOf($ArgumentList, '--no-prompt') + 1] -eq 'true'
+            }
+            Mock Invoke-UsefulJson { throw 'Missing required parameter' } -ParameterFilter { $ArgumentList[2] -eq 'validate' }
+            { Test-AzureDeployment -SubscriptionId fixture -ResourceGroup fixture -TemplateFile $template } | Should -Throw '*Missing required parameter*'
+            Should -Invoke Invoke-UsefulJson -Times 1 -ParameterFilter { $ArgumentList[2] -eq 'what-if' }
+        }
+
         It 'stops .NET tests after a failed build' {
             Mock Invoke-UsefulNative { throw 'fixture build failure' } -ParameterFilter { $ArgumentList[0] -eq 'build' }
             { Invoke-DotNetCheck -Path $TestDrive } | Should -Throw '*fixture build failure*'
@@ -76,13 +100,36 @@ InModuleScope UsefulScripts {
             $null = New-Item -ItemType Directory -Path $folder -Force
             $interpreter = Join-Path $folder $interpreterName
             $null = New-Item -ItemType File -Path $interpreter -Force
+            Set-Content -LiteralPath (Join-Path $TestDrive '.venv\pyvenv.cfg') -Value 'fixture'
             $requirements = Join-Path $TestDrive 'requirements file.txt'
             Set-Content -LiteralPath $requirements -Value 'fixture==1.0'
             $result = Update-PythonEnvironmentPackages -Path $TestDrive -Requirements 'requirements file.txt' -RequireHashes
             $result.Python | Should -Be $interpreter
             Should -Invoke Invoke-UsefulNative -Times 1 -ParameterFilter {
-                $FilePath -eq $interpreter -and $requirements -in $ArgumentList -and '--require-hashes' -in $ArgumentList
+                $FilePath -eq $interpreter -and $requirements -in $ArgumentList -and
+                '--require-hashes' -in $ArgumentList -and '--require-virtualenv' -in $ArgumentList
             }
+        }
+
+        It 'refuses a damaged venv before invoking pip' {
+            $root = Join-Path $TestDrive 'damaged-python'
+            $relative = if ($IsWindows) { '.venv\Scripts\python.exe' } else { '.venv/bin/python' }
+            $interpreter = Join-Path $root $relative
+            $null = New-Item -ItemType Directory -Path (Split-Path $interpreter -Parent) -Force
+            $null = New-Item -ItemType File -Path $interpreter
+            { Update-PythonEnvironmentPackages -Path $root } | Should -Throw '*missing pyvenv.cfg*'
+            Should -Invoke Invoke-UsefulNative -Times 0
+        }
+
+        It 'chooses the platform default Python but honors an explicit interpreter' {
+            $root = Join-Path $TestDrive 'python-default'
+            $null = New-Item -ItemType Directory -Path $root -Force
+            Mock Get-UsefulPython { 'fixture-interpreter' }
+            $null = New-PythonEnvironment -Path $root
+            $expected = if ($IsWindows) { 'python' } else { 'python3' }
+            Should -Invoke Invoke-UsefulNative -Times 1 -ParameterFilter { $FilePath -eq $expected }
+            $null = New-PythonEnvironment -Path $root -Python custom-python
+            Should -Invoke Invoke-UsefulNative -Times 1 -ParameterFilter { $FilePath -eq 'custom-python' }
         }
     }
 }
@@ -117,6 +164,22 @@ InModuleScope UsefulScripts {
 
         It 'has no execution side effects under WhatIf' {
             Invoke-NodeCheck -Path $nodePath -Restore -WhatIf
+            Should -Invoke Invoke-UsefulNative -Times 0
+        }
+
+        It 'keeps the discovery script list an array for zero, one or multiple scripts' {
+            foreach ($scripts in @('{}', '{"test":"echo test"}', '{"build":"echo build","test":"echo test"}')) {
+                Set-Content -LiteralPath (Join-Path $nodePath 'package.json') -Value ('{"scripts":' + $scripts + '}')
+                $project = Get-NodeProject $nodePath
+                ,$project.Scripts | Should -BeOfType array
+                $project.Scripts.Count | Should -Be ($scripts | ConvertFrom-Json -AsHashtable).Count
+                ($project | ConvertTo-Json -Compress) | Should -Match '"Scripts":\['
+            }
+        }
+
+        It 'rejects script names with the wrong case before restore or earlier phases run' {
+            Set-Content -LiteralPath (Join-Path $nodePath 'package.json') -Value '{"scripts":{"build":"echo build","Test":"echo test"}}'
+            { Invoke-NodeCheck -Path $nodePath -Restore } | Should -Throw "*'test' is not defined*"
             Should -Invoke Invoke-UsefulNative -Times 0
         }
     }

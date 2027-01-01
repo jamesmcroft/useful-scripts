@@ -9,7 +9,7 @@ function Get-BuildVersion {
         $version = $VersionString -creplace '^(refs/tags/)?v?', ''
         $numeric = '(0|[1-9][0-9]*)'
         $identifier = '(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
-        $pattern = "^$numeric\.$numeric\.$numeric(-$identifier(\.$identifier)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$"
+        $pattern = "\A$numeric\.$numeric\.$numeric(-$identifier(\.$identifier)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?\z"
         if ($version -cnotmatch $pattern) { throw "'$VersionString' is not a SemVer version or version tag." }
         $version
     }
@@ -55,7 +55,7 @@ function Invoke-DeveloperCheck {
             Python {
                 if ($Restore) { Update-PythonEnvironmentPackages -Path $root -Confirm:$false | Out-Null }
                 $python = Get-UsefulPython $root
-                Invoke-UsefulStep 'pip-check' $python @('-m', 'pip', 'check') $root
+                Invoke-UsefulStep 'pip-check' $python @('-m', 'pip', '--require-virtualenv', 'check') $root
                 Invoke-UsefulStep 'unittest' $python @('-m', 'unittest', 'discover') $root
             }
         }

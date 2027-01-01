@@ -21,7 +21,7 @@ function Get-DeveloperEnvironment {
 function Get-BinaryArchitecture {
     <#
     .SYNOPSIS
-    Reads PE/ELF machine headers (including ARM64EC/ARM64X) without loading or executing a binary.
+    Reads PE/ELF machine IDs without loading or executing a binary; does not inspect hybrid metadata.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName)][Alias('FullName')][string]$Path)
@@ -36,14 +36,17 @@ function Get-BinaryArchitecture {
                 if ($stream.Length -lt 64) { throw "Truncated DOS header in '$Path'." }
                 $stream.Position = 0x3c
                 $offset = $reader.ReadUInt32()
-                if ($offset -lt 64 -or [long]$offset + 6 -gt $stream.Length) { throw "Invalid PE offset in '$Path'." }
+                if ($offset -lt 64 -or [long]$offset + 24 -gt $stream.Length) { throw "Invalid PE offset or truncated COFF header in '$Path'." }
                 $stream.Position = $offset
                 if ($reader.ReadUInt32() -ne 0x00004550) { throw "Invalid PE signature in '$Path'." }
                 $machine = [int]$reader.ReadUInt16()
                 $architectures = @{ 0x014c = 'x86'; 0x8664 = 'x64'; 0xaa64 = 'arm64'; 0xa641 = 'arm64ec'; 0xa64e = 'arm64x'; 0x01c4 = 'arm' }
                 $format = 'PE'
             } elseif ($magic[0] -eq 0x7f -and $magic[1] -eq 0x45 -and $magic[2] -eq 0x4c -and $magic[3] -eq 0x46) {
-                $null = $reader.ReadByte()
+                $elfClass = $reader.ReadByte()
+                if ($elfClass -notin @(1, 2)) { throw "Invalid ELF class in '$Path'." }
+                $headerLength = if ($elfClass -eq 1) { 52 } else { 64 }
+                if ($stream.Length -lt $headerLength) { throw "Truncated ELF header in '$Path'." }
                 $byteOrder = $reader.ReadByte()
                 if ($byteOrder -notin @(1, 2)) { throw "Invalid ELF byte order in '$Path'." }
                 $stream.Position = 18

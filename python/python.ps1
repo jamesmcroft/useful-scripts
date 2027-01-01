@@ -5,6 +5,9 @@ function Get-UsefulPython {
     if (-not (Test-Path -LiteralPath $interpreter -PathType Leaf)) {
         throw "Project virtual environment not found at '$interpreter'. Run New-PythonEnvironment first."
     }
+    if (-not (Test-Path -LiteralPath (Join-Path $Path '.venv\pyvenv.cfg') -PathType Leaf)) {
+        throw "Project virtual environment at '$Path' is missing pyvenv.cfg. Repair or recreate it before using it."
+    }
     $interpreter
 }
 
@@ -16,7 +19,7 @@ function New-PythonEnvironment {
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [string]$Path = '.',
-        [ValidateNotNullOrEmpty()][string]$Python = 'python',
+        [ValidateNotNullOrEmpty()][string]$Python = $(if ($IsWindows) { 'python' } else { 'python3' }),
         [switch]$InstallRequirements,
         [switch]$RequireHashes
     )
@@ -55,8 +58,8 @@ function Find-PythonDependencyIssues {
     param([string]$Path = '.')
     $root = Resolve-UsefulDirectory $Path
     $interpreter = Get-UsefulPython $root
-    $null = Invoke-UsefulNative $interpreter @('-m', 'pip', 'check') -WorkingDirectory $root
-    Invoke-UsefulJson $interpreter @('-m', 'pip', 'list', '--outdated', '--format=json', '--disable-pip-version-check') -WorkingDirectory $root
+    $null = Invoke-UsefulNative $interpreter @('-m', 'pip', '--require-virtualenv', 'check') -WorkingDirectory $root
+    Invoke-UsefulJson $interpreter @('-m', 'pip', '--require-virtualenv', 'list', '--outdated', '--format=json', '--disable-pip-version-check') -WorkingDirectory $root
 }
 
 function Update-PythonEnvironmentPackages {
@@ -77,10 +80,10 @@ function Update-PythonEnvironmentPackages {
     $file = if ([IO.Path]::IsPathRooted($Requirements)) { $Requirements } else { Join-Path $root $Requirements }
     $file = (Get-Item -LiteralPath $file -ErrorAction Stop).FullName
     if ($PSCmdlet.ShouldProcess($interpreter, "Install requirements from $file (package build code may execute)")) {
-        $arguments = @('-m', 'pip', 'install', '--no-input', '--disable-pip-version-check', '--requirement', $file)
+        $arguments = @('-m', 'pip', '--require-virtualenv', 'install', '--no-input', '--disable-pip-version-check', '--requirement', $file)
         if ($RequireHashes) { $arguments += '--require-hashes' }
         $null = Invoke-UsefulNative $interpreter $arguments -WorkingDirectory $root
-        $null = Invoke-UsefulNative $interpreter @('-m', 'pip', 'check') -WorkingDirectory $root
+        $null = Invoke-UsefulNative $interpreter @('-m', 'pip', '--require-virtualenv', 'check') -WorkingDirectory $root
         [pscustomobject]@{ Python = $interpreter; Requirements = $file; Status = 'Installed' }
     }
 }

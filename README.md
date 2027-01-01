@@ -76,6 +76,9 @@ operation, pass `-Confirm:$false` explicitly. Nothing self-elevates, signs in,
 installs an Azure extension, or installs a tool as a side effect of another command.
 Missing dependencies produce installation guidance; selected Windows dependencies
 can be installed using the separate confirmation-gated WinGet command.
+Windows `.cmd`/`.bat` shims reject command-interpreter metacharacters in arguments
+and executable paths before launch, including read-only probes under `-WhatIf`.
+Use an actual native executable when you need values containing these characters.
 
 These are workflow helpers, **not an execution sandbox**. Builds, tests, Dockerfiles,
 Git hooks, npm scripts and Python package builds can execute repository code.

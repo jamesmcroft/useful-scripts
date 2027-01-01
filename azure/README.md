@@ -30,9 +30,12 @@ types, missing extensions, invalid responses and CLI failures terminate the comm
 Quota increases are confirmed, only submitted when greater than the existing limit,
 and return `Submitted`, **not** an approval/completion claim. Service/provider
 availability and request approval are controlled by Azure.
+Quota submission passes the extension's explicit `--no-wait true` value.
 
 Deployment validation runs `az deployment group validate` followed by
 `what-if --no-pretty-print` and returns the preview JSON object. It never deploys.
+Both phases pass `--no-prompt true`; missing required parameters fail rather than
+waiting for interactive input captured by an agent.
 Use JSON ARM templates without additional tooling, or preinstall Bicep using the
 documented Azure CLI setup; the helper checks `az bicep version` before Bicep input.
 Validation/what-if contact Azure, require permissions and may return sensitive

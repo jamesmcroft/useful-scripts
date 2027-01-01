@@ -10,6 +10,9 @@ Convert-JSONL2CSV -Path .\events.jsonl | ConvertFrom-Csv
 `Read-JsonLines` streams UTF-8 records with one object per nonblank line.
 Malformed JSON and non-object records fail with a filename/line number. Explicit
 `-SkipInvalid` warns instead. It never silently drops bad data.
+Timestamp-shaped values remain strings, preserving offsets and fractional-second
+text on PowerShell 7.4 as well as newer versions. Empty, singleton and nested
+arrays retain their shape. Duplicate/case-conflicting object keys are rejected.
 
 `Write-JsonLines` creates a new UTF-8-without-BOM file and disposes resources even
 when a pipeline stops. Input must be an object/dictionary. Existing files are not

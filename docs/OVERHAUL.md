@@ -49,6 +49,9 @@ every workflow a package manager.
 ## Risk mitigations reviewed in the diff
 
 Native arguments are passed as arrays, never evaluated as shell expressions.
+Windows batch shims are an exception to ordinary native argument handling: unsafe
+interpreter characters are rejected before launch rather than trusting `cmd.exe`
+to treat them literally. Actual native executables retain ordinary argument support.
 Filesystem inputs are literal. Native exit codes are checked, stderr stays out of
 JSON, and working directory/environment changes are restored in `finally`.
 Arguments are not echoed by our error wrapper, although tools may themselves emit
@@ -65,6 +68,11 @@ fallback, local archive inspection does not execute content, extraction rejects
 existing targets and path traversal. It does not implement a general hostile
 archive sandbox or decompression quotas. CSV conversion preserves data and does
 not claim spreadsheet formula sanitization.
+NuGet versions also reject MSBuild expansion characters, pin literal versions as
+exact ranges, and accept an explicitly approved authenticated configuration while
+keeping selected restore sources restricted. JSON parsing preserves timestamp
+strings and array cardinality, including on PowerShell 7.4. Pip requires a real
+virtual environment in addition to the interpreter-path/configuration checks.
 
 Project scripts/hooks/builds remain arbitrary code: explicit execution is not a
 sandbox. Install lifecycle scripts require a separate npm opt-in; dependency

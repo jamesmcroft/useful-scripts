@@ -16,10 +16,13 @@ ARM64, an x64 PowerShell process is distinguishable from a native ARM64 process.
 Matching architectures do not prove the absence of all virtualization.
 
 `Get-BinaryArchitecture` reads only PE/ELF headers using bounded seeks, without
-loading/executing the binary. PE supports x86, x64, ARM, ARM64, ARM64EC and ARM64X;
+loading/executing the binary. PE recognizes x86, x64, ARM, ARM64 and explicit
+ARM64EC/ARM64X machine IDs; hybrid metadata is not inspected. Linked hybrid images
+using an ordinary x64/ARM64 machine ID are reported as `x64`/`arm64`, not as hybrid.
 ELF reads either byte order and recognizes x86/x64/ARM/ARM64/RISC-V machine IDs.
 Unknown machine IDs return `Unknown` with their numeric `Machine`; unsupported
-formats and corrupt/truncated headers throw. Mach-O/universal binaries are not
+formats, invalid ELF classes and incomplete ELF/PE COFF headers throw. This is
+not validation of the entire binary. Mach-O/universal binaries are not
 currently wrapped; use standard platform inspection tools.
 
 The result describes the **container machine header**, not all code inside it.

@@ -14,7 +14,7 @@ function Get-NodeProject {
         Name = $package['name']
         PackageManager = $package['packageManager']
         LockFiles = @($locks)
-        Scripts = if ($package.ContainsKey('scripts')) { @($package.scripts.Keys) } else { @() }
+        Scripts = @(if ($package.ContainsKey('scripts')) { $package.scripts.Keys })
     }
 }
 
@@ -36,7 +36,7 @@ function Invoke-NodeCheck {
         throw 'This workflow supports npm only. Use the declared pnpm/yarn manager directly rather than creating a second lockfile.'
     }
     foreach ($name in $Script) {
-        if ($name.StartsWith('-') -or $name -notin $project.Scripts) { throw "Required npm script '$name' is not defined in package.json." }
+        if ($name.StartsWith('-') -or $name -cnotin $project.Scripts) { throw "Required npm script '$name' is not defined in package.json." }
     }
     if ($Restore -and -not @($project.LockFiles | Where-Object { $_ -in @('package-lock.json', 'npm-shrinkwrap.json') }).Count) {
         throw 'npm ci requires a committed package-lock.json or npm-shrinkwrap.json.'

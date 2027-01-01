@@ -63,10 +63,14 @@ function Inspect-NuGetPackage {
         [Parameter(Mandatory, ParameterSetName = 'Remote')][ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9._-]*$')][string]$PackageName,
         [Parameter(ParameterSetName = 'Remote')][ValidateNotNullOrEmpty()][string]$Version = '*',
         [Parameter(ParameterSetName = 'Remote')][ValidateNotNullOrEmpty()][string[]]$Source = @('https://api.nuget.org/v3/index.json'),
+        [Parameter(ParameterSetName = 'Remote')][ValidateNotNullOrEmpty()][string]$NuGetConfig,
         [Parameter(Mandatory, ParameterSetName = 'Local')][string]$Path,
         [string]$ExtractTo,
         [string]$Filter
     )
+    if ($Version -match '[$@%]') { throw 'NuGet versions cannot contain MSBuild expansion characters ($, @ or %).' }
+    $packageVersion = if ($Version.Contains('*') -or $Version[0] -in @('[', '(')) { $Version } else { "[$Version]" }
+    if ($NuGetConfig) { $configPath = (Get-Item -LiteralPath $NuGetConfig -ErrorAction Stop).FullName }
     $target = if ($Path) { $Path } else { "$PackageName $Version" }
     if ($Filter) { $null = [regex]::new($Filter) }
     if ($ExtractTo) {
@@ -84,11 +88,13 @@ function Inspect-NuGetPackage {
             $xml = [xml]'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><NuGetAudit>false</NuGetAudit></PropertyGroup><ItemGroup><PackageReference /></ItemGroup></Project>'
             $reference = $xml.SelectSingleNode('/Project/ItemGroup/PackageReference')
             $reference.SetAttribute('Include', $PackageName)
-            $reference.SetAttribute('Version', $Version)
+            $reference.SetAttribute('Version', $packageVersion)
             $projectPath = Join-Path $workDir 'inspect.csproj'
             $xml.Save($projectPath)
-            $configPath = Join-Path $workDir 'NuGet.Config'
-            Set-Content -LiteralPath $configPath -Value '<configuration><packageSources><clear /></packageSources></configuration>'
+            if (-not $NuGetConfig) {
+                $configPath = Join-Path $workDir 'NuGet.Config'
+                Set-Content -LiteralPath $configPath -Value '<configuration><packageSources><clear /></packageSources></configuration>'
+            }
             $packageRoot = Join-Path $workDir 'packages'
             $arguments = @('restore', $projectPath, '--packages', $packageRoot, '--configfile', $configPath, '--nologo')
             foreach ($feed in $Source) {

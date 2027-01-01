@@ -10,6 +10,8 @@ Invoke-NodeCheck -Restore -AllowInstallScripts
 Discovery reads `package.json`, declared `packageManager`, scripts and lockfiles
 without running Node. Checks require npm and default to **required** build/test
 scripts; missing scripts fail before execution, never `--if-present` success.
+The discovery `Scripts` field is always an array, even for zero/one script.
+Required script-name matching is case-sensitive, just like npm.
 Use `-Script` for a project's actual required phases.
 
 `-Restore` runs `npm ci` and therefore requires `package-lock.json` or

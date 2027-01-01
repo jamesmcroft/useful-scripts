@@ -136,22 +136,40 @@ function Remove-GitBranches {
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param(
-        [string]$Path = '.',
         [ValidateNotNullOrEmpty()][string]$BaseBranch = 'main',
         [string[]]$ProtectedBranches = @('main', 'master', 'develop'),
-        [switch]$DryRun
+        [switch]$DryRun,
+        [string]$Path = '.'
     )
     $root = (Get-GitRepositoryStatus $Path).Path
     $null = Invoke-UsefulNative git @('-C', $root, 'check-ref-format', "refs/heads/$BaseBranch")
     $null = Invoke-UsefulNative git @('-C', $root, 'rev-parse', '--verify', "refs/heads/$BaseBranch")
     $worktrees = @(Invoke-UsefulNative git @('-C', $root, 'worktree', 'list', '--porcelain'))
     $checkedOut = @($worktrees | Where-Object { $_.StartsWith('branch refs/heads/') } | ForEach-Object { $_.Substring(18) })
-    foreach ($branch in Invoke-UsefulNative git @('-C', $root, 'branch', '--format=%(refname:short)', '--merged', "refs/heads/$BaseBranch")) {
+    foreach ($reference in Invoke-UsefulNative git @('-C', $root, 'for-each-ref', '--format=%(refname)', '--merged', "refs/heads/$BaseBranch", 'refs/heads/')) {
+        $branch = $reference.Substring('refs/heads/'.Length)
         if ($branch -in ($ProtectedBranches + $checkedOut + @($BaseBranch))) { continue }
         if ($DryRun) {
             [pscustomobject]@{ Branch = $branch; Status = 'WouldRemove' }
         } elseif ($PSCmdlet.ShouldProcess("$root : $branch", 'Delete merged local branch')) {
-            $null = Invoke-UsefulNative git @('-C', $root, 'branch', '-d', '--', $branch)
+            $null = Invoke-UsefulNative git @('-C', $root, 'merge-base', '--is-ancestor', $reference, "refs/heads/$BaseBranch")
+            # Select the explicit local base for Git's own safe-delete check without
+            # changing stored upstream config or bypassing Git's worktree/ref checks.
+            # branch.merge is multi-valued: appending a new value does not replace
+            # an existing upstream. Map its first source through an isolated remote.
+            $merges = @(Invoke-UsefulNative git @('-C', $root, 'config', '--get-all', "branch.$branch.merge") -SuccessExitCode @(0, 1))
+            $mergeSource = if ($merges.Count) { $merges[0] } else { "refs/heads/$BaseBranch" }
+            $remote = 'useful-prune-' + [guid]::NewGuid().ToString('N')
+            $environment = @{
+                USEFUL_GIT_PRUNE_REMOTE = $remote
+                USEFUL_GIT_PRUNE_MERGE = "refs/heads/$BaseBranch"
+                USEFUL_GIT_PRUNE_FETCH = "+${mergeSource}:refs/heads/$BaseBranch"
+            }
+            $null = Invoke-UsefulNative git @('-C', $root,
+                "--config-env=branch.$branch.remote=USEFUL_GIT_PRUNE_REMOTE",
+                "--config-env=branch.$branch.merge=USEFUL_GIT_PRUNE_MERGE",
+                "--config-env=remote.$remote.fetch=USEFUL_GIT_PRUNE_FETCH",
+                'branch', '-d', '--', $branch) -Environment $environment
             [pscustomobject]@{ Branch = $branch; Status = 'Removed' }
         }
     }

@@ -58,6 +58,20 @@ Get-BuildVersion v2.3.4
 }
 
 Describe 'Native process boundary' {
+    It 'resolves explicit executable paths literally in bracketed directories' {
+        InModuleScope UsefulScripts {
+            $folder = Join-Path $TestDrive 'app [old]'
+            $null = New-Item -ItemType Directory -Path $folder
+            $file = Join-Path $folder 'python.exe'
+            $null = New-Item -ItemType File -Path $file
+            Resolve-UsefulExecutable $file | Should -BeExactly $file
+            Push-Location -LiteralPath $TestDrive
+            try { Resolve-UsefulExecutable '.\app [old]\python.exe' | Should -BeExactly $file }
+            finally { Pop-Location }
+            { Resolve-UsefulExecutable $folder } | Should -Throw '*is a directory*'
+        }
+    }
+
     It 'preserves argument boundaries and caller location' {
         InModuleScope UsefulScripts {
             $before = (Get-Location).Path
@@ -84,6 +98,37 @@ Describe 'Native process boundary' {
             (Invoke-UsefulJson $native @('-NoProfile', '-Command', '[Console]::Error.WriteLine("diagnostic"); ''{"ok":true}''')).ok | Should -BeTrue
             { Invoke-UsefulJson $native @('-NoProfile', '-Command', 'exit 0') } | Should -Throw '*no JSON*'
             { Invoke-UsefulJson $native @('-NoProfile', '-Command', '''not json''') } | Should -Throw
+        }
+    }
+
+    It 'rejects Windows batch metacharacters before a batch target is launched' -Skip:(-not $IsWindows) {
+        InModuleScope UsefulScripts {
+            $batch = Join-Path $TestDrive 'native fixture.cmd'
+            $marker = Join-Path $TestDrive 'batch-called.txt'
+            Set-Content -LiteralPath $batch -Value @('@echo off', 'echo called>"%~dp0batch-called.txt"', 'echo safe')
+            foreach ($value in @('&', '|', '<', '>', '^', '(', ')', '%PATH%', '!', '"', "line`nnext", "line`rnext")) {
+                { Invoke-UsefulNative $batch @($value) } | Should -Throw '*command-interpreter characters*'
+                Test-Path -LiteralPath $marker | Should -BeFalse
+            }
+            Invoke-UsefulNative $batch @('ordinary argument') | Should -Be 'safe'
+            Test-Path -LiteralPath $marker | Should -BeTrue
+            $unsafePath = Join-Path $TestDrive 'unsafe&fixture.cmd'
+            Copy-Item -LiteralPath $batch -Destination $unsafePath
+            { Invoke-UsefulNative $unsafePath } | Should -Throw '*command-interpreter characters*'
+        }
+    }
+
+    It 'restores per-process environment overrides after success and failure' {
+        InModuleScope UsefulScripts {
+            $native = (Get-Process -Id $PID).Path
+            $previous = $env:USEFUL_NATIVE_FIXTURE
+            try {
+                $env:USEFUL_NATIVE_FIXTURE = 'before'
+                Invoke-UsefulNative $native @('-NoProfile', '-Command', '$env:USEFUL_NATIVE_FIXTURE') -Environment @{ USEFUL_NATIVE_FIXTURE = 'child' } | Should -Be 'child'
+                $env:USEFUL_NATIVE_FIXTURE | Should -Be 'before'
+                { Invoke-UsefulNative $native @('-NoProfile', '-Command', 'exit 3') -Environment @{ USEFUL_NATIVE_FIXTURE = 'failure' } } | Should -Throw '*exit code 3*'
+                $env:USEFUL_NATIVE_FIXTURE | Should -Be 'before'
+            } finally { $env:USEFUL_NATIVE_FIXTURE = $previous }
         }
     }
 }

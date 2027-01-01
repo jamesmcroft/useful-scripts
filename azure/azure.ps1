@@ -130,7 +130,7 @@ function Resize-AzureQuotas {
         if ($existing.properties.limit.value -ge $Quota) {
             [pscustomobject]@{ Scope = $scope; Family = $Family; Limit = $existing.properties.limit.value; Status = 'Unchanged' }
         } elseif ($PSCmdlet.ShouldProcess("$scope/$Family", "Request quota increase to $Quota")) {
-            $null = Invoke-UsefulNative az @('quota', 'update', '--resource-name', $Family, '--scope', $scope, '--subscription', $SubscriptionId, '--limit-object', "value=$Quota", '--no-wait', '--only-show-errors')
+            $null = Invoke-UsefulNative az @('quota', 'update', '--resource-name', $Family, '--scope', $scope, '--subscription', $SubscriptionId, '--limit-object', "value=$Quota", '--no-wait', 'true', '--only-show-errors')
             [pscustomobject]@{ Scope = $scope; Family = $Family; Limit = $Quota; Status = 'Submitted' }
         }
     }
@@ -167,7 +167,7 @@ function Test-AzureDeployment {
         [string]$ParameterFile
     )
     $template = (Get-Item -LiteralPath $TemplateFile -ErrorAction Stop).FullName
-    $arguments = @('--subscription', $SubscriptionId, '--resource-group', $ResourceGroup, '--template-file', $template, '--only-show-errors', '--output', 'json')
+    $arguments = @('--subscription', $SubscriptionId, '--resource-group', $ResourceGroup, '--template-file', $template, '--no-prompt', 'true', '--only-show-errors', '--output', 'json')
     if ($ParameterFile) { $arguments += @('--parameters', ('@' + (Get-Item -LiteralPath $ParameterFile -ErrorAction Stop).FullName)) }
     if ([IO.Path]::GetExtension($template) -eq '.bicep') {
         $null = Invoke-UsefulNative az @('bicep', 'version')

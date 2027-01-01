@@ -1,3 +1,27 @@
+function ConvertFrom-UsefulJsonElement {
+    param([System.Text.Json.JsonElement]$Element)
+    switch ($Element.ValueKind) {
+        Object {
+            $properties = [ordered]@{}
+            foreach ($property in $Element.EnumerateObject()) {
+                if ($properties.Contains($property.Name)) { throw "Duplicate or case-conflicting JSON property '$($property.Name)'." }
+                $properties[$property.Name] = ConvertFrom-UsefulJsonElement $property.Value
+            }
+            [pscustomobject]$properties
+        }
+        Array {
+            $items = @(foreach ($item in $Element.EnumerateArray()) { ConvertFrom-UsefulJsonElement $item })
+            ,$items
+        }
+        String { $Element.GetString() }
+        Number { ConvertFrom-Json -InputObject $Element.GetRawText() -ErrorAction Stop }
+        True { $true }
+        False { $false }
+        Null { $null }
+        default { throw "Unsupported JSON value kind '$($Element.ValueKind)'." }
+    }
+}
+
 function Read-JsonLines {
     <#
     .SYNOPSIS
@@ -17,8 +41,14 @@ function Read-JsonLines {
                 $lineNumber++
                 if ([string]::IsNullOrWhiteSpace($line)) { continue }
                 try {
-                    $value = ConvertFrom-Json -InputObject $line -Depth 100 -NoEnumerate -ErrorAction Stop
-                    if ($null -eq $value -or $value.GetType() -ne [System.Management.Automation.PSCustomObject]) { throw 'Each nonblank line must contain one JSON object.' }
+                    # System.Text.Json preserves timestamp strings on PowerShell 7.4,
+                    # where ConvertFrom-Json has no DateKind option.
+                    $document = [System.Text.Json.JsonDocument]::Parse($line, [System.Text.Json.JsonDocumentOptions]@{ MaxDepth = 100 })
+                    try {
+                        if ($document.RootElement.ValueKind -ne 'Object') { throw 'Each nonblank line must contain one JSON object.' }
+                        $value = ConvertFrom-UsefulJsonElement $document.RootElement
+                    }
+                    finally { $document.Dispose() }
                 }
                 catch {
                     $message = "Invalid JSON object in '$file' at line ${lineNumber}: $($_.Exception.Message)"
@@ -101,7 +131,7 @@ function Convert-JSONL2CSV {
                 $row = [ordered]@{}
                 foreach ($name in $columns) {
                     $property = $_.PSObject.Properties[$name]
-                    $value = if ($property) { $property.Value } else { $null }
+                    if ($property) { $value = $property.Value } else { $value = $null }
                     $row[$name] = if ($null -ne $value -and $value -isnot [string] -and
                         ($value -is [Collections.IEnumerable] -or $value.GetType() -eq [System.Management.Automation.PSCustomObject])) {
                         ConvertTo-Json -InputObject $value -Compress -Depth 100

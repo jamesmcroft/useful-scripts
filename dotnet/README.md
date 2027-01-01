@@ -32,9 +32,20 @@ Remote mode creates an isolated minimal net10.0 project, restores once and remov
 temporary files in `finally`. XML attributes are escaped, native failures throw,
 and configured feeds are **not** supplemented with a public fallback. The SDK
 must support net10.0 (the current LTS). NuGet sources must use HTTPS; pass explicit `-Source` for a
-private feed (authentication must already be configured). No secret arguments
-are constructed by the helper. Floating `-Version '*'` selects the latest stable
-version according to NuGet, not lexical folder sorting; pin a version for CI.
+private feed. Credential-provider authentication can be preconfigured; to reuse
+named credentials from an approved configuration, explicitly supply both
+`-NuGetConfig .\NuGet.Config` and `-Source https://your-feed/v3/index.json`.
+The helper does not read or copy credential values, and `--source` still restricts
+restore to the selected feeds rather than all sources in the configuration.
+No secret arguments are constructed by the helper.
+
+Literal versions such as `-Version 1.2.3` become exact NuGet ranges (`[1.2.3]`),
+so a missing version cannot silently select a newer package. Explicit ranges such
+as `[1.2.3,2.0)` and floating versions such as `1.*` retain their meaning.
+The default `-Version '*'` selects the latest stable version according to NuGet,
+not lexical folder sorting; pin a literal version for CI. MSBuild expansion
+characters (`$`, `@`, `%`) are rejected before creating a restore project; XML
+escaping alone is not protection against evaluated MSBuild expressions.
 
 Output is one object per archive entry: `Path`, `Size`, `RuntimeIdentifier`,
 `Architecture`. The architecture is a **path hint**, not binary compatibility proof.
