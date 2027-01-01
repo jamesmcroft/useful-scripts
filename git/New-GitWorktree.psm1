@@ -18,7 +18,7 @@ Function New-GitWorktree {
     .EXAMPLE
     New-GitWorktree -Branch "u/jamescroft/refactor-this-thing" -Path "C:\src\new-project"
     #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     Param (
         [Parameter(Mandatory = $true, Position = 0)]
         [ValidateNotNullOrEmpty()]
@@ -51,6 +51,7 @@ Function New-GitWorktree {
 
     $folderName = $Branch.Replace("/", "-")
     if ($folderName.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0 -or
+        $folderName -match '[\x00-\x1f<>:"\\|?*]' -or
         $folderName -match '^(?i:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)') {
         throw "Branch '$Branch' cannot be used as a worktree folder name."
     }
@@ -80,6 +81,10 @@ Function New-GitWorktree {
     git -C $repoRoot remote get-url -- $Remote | Out-Null
     if ($LASTEXITCODE -ne 0) {
         throw "Could not find remote '$Remote' in '$repoRoot'."
+    }
+
+    if (-not $PSCmdlet.ShouldProcess($worktreePath, "Fetch $Remote/$MainBranch and create branch $Branch and worktree")) {
+        return
     }
 
     Write-Verbose "Fetching '$MainBranch' from '$Remote'."

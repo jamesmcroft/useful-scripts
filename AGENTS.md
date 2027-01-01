@@ -8,7 +8,7 @@
 ## 0) Repo Orientation (Read Me First)
 
 - **Global Scripts**: Core script loading is handled in `./UsefulScripts/UsefulScripts.psd1`.
-- **Module Structure**: Scripts are categorized into domain specific folders under `./<domain>/*.psm1`, each containing `README.md` files for guidance.
+- **Module Structure**: Runtime functions are consolidated in explicit `./<domain>/<domain>.ps1` files, dot-sourced only by `UsefulScripts/UsefulScripts.psm1`. Each domain has a `README.md`. `git/New-GitWorktree.psm1` also remains independently importable.
   - `./azure/` - Scripts for interacting with Azure, with folders for specific services (e.g. `kubernetes`, etc.).
   - `./build/` - Scripts to support building solutions, usually included as part of CI/CD pipelines.
   - `./docker/` - Scripts for working with Docker containers and images.
@@ -16,6 +16,8 @@
   - `./git/` - Scripts for simplifying complex Git operations.
   - `./json/` - Scripts for working with JSON files.
   - `./python/` - Scripts for Python related tasks.
+  - `./node/` - npm project discovery and validation.
+  - `./windows/` - Environment and PE/ELF architecture inspection, including ARM64.
   - **Note**: New domains should be created as needed to keep scripts organized.
 - **Documentation**: Each domain has a `README.md` file that provides an overview and usage instructions for the scripts within that domain. The root `README.md` provides general information about the repository.
 
@@ -27,6 +29,13 @@
 2. **Domain-Driven Design** and SOLID principles.
 3. **Idempotency**: Scripts should be safe to run multiple times without causing unintended side effects.
 4. **Modularity**: Scripts should be modular and reusable, avoiding duplication of code.
+
+The runtime baseline is PowerShell 7.4+. Keep the manifest's explicit public exports
+and loader's fixed domain list synchronized. Put native invocations behind the private
+checked process helper (except the independently supported worktree module, which checks
+exit codes itself). Use structured output, terminating failures, explicit dependency
+checks and `SupportsShouldProcess` for target mutations. Do not silently install tools.
+Run `tools/Test.ps1` for the parser, configured analyzer rules and offline Pester suite.
 
 ## 2) PowerShell Standards
 

@@ -1,114 +1,108 @@
 # James' Really Useful Scripts
 
-Just a collection of really useful scripts that I use on a regular basis, mainly written in PowerShell, aimed at making me more efficient in my day-to-day tasks.
+Personal developer workflows for **PowerShell 7.4+**, on Windows, Linux and macOS.
+One import exposes discoverable commands for developers, coding agents and CI.
+Optional tools are checked when used, never launched or installed during import.
 
-## Table of Contents
+## Load in a profile
 
-- [Table of Contents](#table-of-contents)
-- [Overview](#overview)
-- [About the Scripts](#about-the-scripts)
-- [Installing PowerShell Modules](#installing-powershell-modules)
-  - [Option 1: Temporary (from a cloned repo)](#option-1-temporary-from-a-cloned-repo)
-  - [Option 2: Global / Autoload (recommended)](#option-2-global--autoload-recommended)
-  - [Load from your PowerShell profile](#load-from-your-powershell-profile)
-- [Contributing](#contributing)
-  - [Support \& Reuse Expectations](#support--reuse-expectations)
-- [License](#license)
-
----
-
-## Overview
-
-As an engineer who works on a variety of different daily tasks, I often find myself writing small helper scripts to automate repetitive tasks or to simplify complex workflows. This can include tying multiple Azure CLI commands together, automating Git operations, or setting up development environments. By automating these tasks with scripts, I can save time and reduce the risk of human error, leading to more consistent and efficient outcomes.
-
-This repository aims to become an evolving collection of these tiny scripts that I find useful in my daily work. The scripts are primarily written in PowerShell, but may also include other languages such as Python or Bash, depending on the task at hand. They are intended for my personal use, but they're here to be shared, modified, and provide inspiration for others who may find them useful.
-
-## About the Scripts
-
-Please use the list below to find more details about each of the scripts available in this repository. The structure of the repository is organized by category, with each script contained in its own file. Each script is designed to be self-contained and can be run independently. Some may also contain registered aliases for easier access.
-
-- [Azure](./azure/README.md): Scripts for managing Azure resources by tapping into the Azure CLI.
-- [Build](./build/README.md): Scripts for managing CI/CD processes.
-- [.NET](./dotnet/README.md): Scripts for managing .NET projects and applications.
-- [Git](./git/README.md): Scripts for managing Git repositories and operations.
-- [JSON](./json/README.md): Scripts for converting and manipulating JSON data.
-- [Python](./python/README.md): Scripts for managing Python projects and applications.
-
-## Installing PowerShell Modules
-
-Instead of manually importing each script, you can now use the meta module `UsefulScripts` which automatically aggregates all functions and aliases defined across this repository.
-
-### Option 1: Temporary (from a cloned repo)
+Clone the repository and add this to `$PROFILE` (use your own clone path):
 
 ```powershell
-Import-Module '<path-to-clone>\UsefulScripts\UsefulScripts.psd1' -Force
+Import-Module 'C:\src\useful-scripts\UsefulScripts\UsefulScripts.psd1'
 ```
 
-### Option 2: Global / Autoload (recommended)
-
-Copy or symlink the `UsefulScripts` folder (the folder that contains `UsefulScripts.psd1` and `UsefulScripts.psm1`) into a location on `$env:PSModulePath`, e.g.:
-
-Windows PowerShell / PowerShell (Windows):
+Do not copy just the source `UsefulScripts` directory: source loading uses its sibling
+domain directories. To create a **self-contained module** for `$env:PSModulePath`:
 
 ```powershell
-$target = "$HOME/OneDrive/Documents/PowerShell/Modules/UsefulScripts"
-# or: "$HOME/Documents/PowerShell/Modules/UsefulScripts"
-Copy-Item -Recurse '<path-to-clone>\UsefulScripts' $target
+Import-Module .\UsefulScripts\UsefulScripts.psd1
+Export-UsefulScriptsModule -Destination .\artifacts\module
+# Copy artifacts/module/UsefulScripts into a Modules directory on PSModulePath.
+# The destination must not already contain a UsefulScripts folder.
 ```
 
-macOS / Linux:
+The manifest declares every public function and alias for command autoloading.
+Import uses a fixed list of domain files, not recursive discovery. A missing or
+broken file terminates import rather than leaving a silently incomplete profile.
+Source files under domains are implementation files, not standalone modules
+(the existing `git\New-GitWorktree.psm1` remains independently importable).
+
+## Discover and use
 
 ```powershell
-$target = "$HOME/.local/share/powershell/Modules/UsefulScripts"
-Copy-Item -Recurse '<path-to-clone>/UsefulScripts' $target
+Get-UsefulScriptInfo
+Get-UsefulScriptCommand -Name '*Git*'
+Get-Help Invoke-NodeCheck -Full
+Test-UsefulScriptDependency | Format-Table
+
+# Install a specific missing tool on Windows only after confirming:
+Install-UsefulScriptDependency -Name node -WhatIf
+Install-UsefulScriptDependency -Name node
+
+# Read-only discovery before selecting a workflow:
+Get-DeveloperEnvironment
+Get-GitRepositoryStatus
+Get-NodeProject
+
+# Build/test project code; no implicit package restore:
+Invoke-DeveloperCheck -Path . -Ecosystem Node -WhatIf
+Invoke-DeveloperCheck -Path . -Ecosystem Node -Restore
 ```
 
-Once placed, any call to an exported function or alias (e.g. `gitget`, `Set-AzureSubscription`, `Reset-Docker`) will automatically autoload the module.
+| Domain | Workflows |
+|---|---|
+| [Git](git/README.md) | Bounded repository discovery, batch fetch/fast-forward sync, status, worktrees, safe branch cleanup and soft undo |
+| [Azure](azure/README.md) | Explicit subscription scope, provider registration, quotas, deployment validate/what-if and scoped failed-pod cleanup |
+| [Build / CI](build/README.md) | Strict SemVer tags, one-command ecosystem checks and standalone module export |
+| [Containers](docker/README.md) | Docker context, non-destructive Desktop restart and ARM64/multi-platform Buildx |
+| [.NET](dotnet/README.md) | Build/test with architecture selection, EF migrations, local/remote NuGet asset inspection |
+| [JSON](json/README.md) | Streaming JSONL read/write and two-pass heterogeneous-schema CSV conversion |
+| [Python](python/README.md) | Project-local virtual environments, requirements installation and dependency diagnostics |
+| [Node / npm](node/README.md) | Lockfile-aware script discovery and reproducible npm checks |
+| [Windows / ARM64](windows/README.md) | OS/process emulation diagnostics and non-executing PE/ELF architecture inspection |
 
-You can list the imported functions and aliases with:
+## Safety and automation contract
+
+Commands return objects or data, not `Format-Table` records or success messages
+mixed into the pipeline. Native failures throw; the next workflow step does not
+run. Use `-Verbose` for successful tool diagnostics. Formatting and `ConvertTo-Json`
+belong at the call site.
+
+Mutations support `-WhatIf` and `-Confirm`; destructive or machine-wide operations
+confirm by default. A preview can perform reads (including authenticated Azure
+queries), but does not mutate the target. For an **already approved** unattended
+operation, pass `-Confirm:$false` explicitly. Nothing self-elevates, signs in,
+installs an Azure extension, or installs a tool as a side effect of another command.
+Missing dependencies produce installation guidance; selected Windows dependencies
+can be installed using the separate confirmation-gated WinGet command.
+
+These are workflow helpers, **not an execution sandbox**. Builds, tests, Dockerfiles,
+Git hooks, npm scripts and Python package builds can execute repository code.
+Only operate on trusted projects. Do not pipe cloud responses or tool errors into
+public agent logs without reviewing them for sensitive content.
+
+See [agent usage](docs/AGENT-USAGE.md), the [audit and design decisions](docs/OVERHAUL.md),
+and [v1 migration notes](docs/MIGRATION.md) before upgrading an existing profile.
+
+## Development
 
 ```powershell
-Get-UsefulScriptInfo | Format-List
+# Explicit development-only setup, not required to import/use the module:
+Install-Module Pester -RequiredVersion 5.7.1 -Scope CurrentUser
+Install-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser
+.\tools\Test.ps1
 ```
 
-### Load from your PowerShell profile
+The validation entry point parses all PowerShell, runs the configured analyzer
+rules, and executes offline Pester contracts and real temporary Git fixtures.
+CI targets Windows x64/ARM64, Linux and macOS and exports an installable module.
+Cloud, registry and package-service mutations are mocked, not performed in tests.
+Hardware/emulation and authenticated-service behavior still need appropriate
+integration environments.
 
-If you regularly update this repository in-place, add the snippet below to your PowerShell profile (`$PROFILE`) so the module is loaded on every session and your repo is appended to `$env:PSModulePath` automatically.
+## Support and license
 
-```powershell
-$repoRoot   = 'C:\src\useful-scripts'
-$modulePath = Join-Path $repoRoot 'UsefulScripts\UsefulScripts.psd1'
-
-if (-not (Test-Path $modulePath)) {
-    Write-Warning "Module manifest not found at $modulePath"
-} else {
-    if ($env:PSModulePath -notmatch [regex]::Escape($repoRoot)) {
-        $env:PSModulePath = $repoRoot + [IO.Path]::PathSeparator + $env:PSModulePath
-    }
-
-    try {
-        Import-Module $modulePath -Force -Global -ErrorAction Stop
-    }
-    catch {
-        Write-Warning "Failed to import UsefulScripts: $_"
-    }
-}
-```
-
-Reload your profile (`. $PROFILE`) or open a new terminal session to start using the exported commands right away.
-
-## Contributing
-
-_This repository is primarily for my personal use, but contributions are welcome! For pull requests more complicated than typos, it is often best to submit an issue first._
-
-If you have any questions or feedback, please reach out to me!
-
-### Support & Reuse Expectations
-
-Please understand that this repository is for my personal use, and while I focus on ensuring the scripts are functional, I cannot guarantee that they will work as intended for your specific use cases. I encourage you to review the scripts and adapt them as needed for your own requirements.
-
-**I am not responsible for any issues that may arise from your use of these scripts.** Liability for any problems or damages resulting from the use of these scripts rests solely with you. By using these scripts, you agree to take full responsibility for their use and any consequences that may arise.
-
-## License
-
-This repository is licensed under the [MIT License](./LICENSE). You are free to use, modify, and distribute the scripts as long as you include the original license and copyright notice in any copies or substantial portions of the software.
+These scripts are primarily for personal use; review them before using them on
+important projects. Contributions are welcome, with focused tests and documentation.
+Provided without warranty under the [MIT License](LICENSE).

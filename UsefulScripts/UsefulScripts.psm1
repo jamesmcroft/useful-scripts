@@ -1,82 +1,60 @@
-<#
- Simplified UsefulScripts meta module
- Responsibility: import sibling directory script modules; each sub-module owns its own exports (default behaviour exports all functions & aliases unless it calls Export-ModuleMember itself).
- Place the UsefulScripts folder (containing this file + manifest) alongside the subfolders (azure, git, etc.) or include them inside the module folder before publishing.
-#>
+#requires -Version 7.4
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
 
-if (-not $script:UsefulScripts_Initialized) {
-    $script:UsefulScripts_Initialized = $true
-
-    # The module directory (UsefulScripts) and its parent (repo root)
-    $moduleDir = Split-Path -Parent $PSCommandPath
-    $repoRoot = Split-Path -Parent $moduleDir
-
-    # Sibling folders treated as sub-module roots (exclude this module folder)
-    $subRoots = Get-ChildItem -Path $repoRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne (Split-Path $moduleDir -Leaf) }
-
-    $script:UsefulScripts_ImportedModules = @()
-    $script:UsefulScripts_FunctionsToExport = @()
-    $script:UsefulScripts_AliasesToExport = @()
-
-    foreach ($r in $subRoots) {
-        # Find any *.psm1 files under each root (one level or recursive if you like)
-        Get-ChildItem -Path $r.FullName -Recurse -Filter *.psm1 -ErrorAction SilentlyContinue | ForEach-Object {
-            try {
-                $module = Import-Module $_.FullName -Scope Local -Force -PassThru -ErrorAction Stop
-                $script:UsefulScripts_ImportedModules += $_.FullName
-
-                if ($module) {
-                    if ($module.ExportedFunctions) {
-                        $script:UsefulScripts_FunctionsToExport += $module.ExportedFunctions.Keys
-                    }
-
-                    if ($module.ExportedAliases) {
-                        $script:UsefulScripts_AliasesToExport += $module.ExportedAliases.Keys
-                    }
-                }
-            }
-            catch {
-                Write-Verbose "[UsefulScripts] Failed to import $($_.FullName): $_"
-            }
-        }
-    }
-
-    $script:UsefulScripts_Root = $repoRoot
-    $script:UsefulScripts_ModuleRoot = $moduleDir
+$script:UsefulScriptsModuleRoot = $PSScriptRoot
+$script:UsefulScriptsRoot = if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'git')) {
+    $PSScriptRoot
+} else {
+    Split-Path -Parent $PSScriptRoot
 }
+
+. (Join-Path $PSScriptRoot 'Private.ps1')
+foreach ($domain in @('git', 'azure', 'build', 'docker', 'dotnet', 'json', 'python', 'node', 'windows')) {
+    . (Join-Path $script:UsefulScriptsRoot "$domain\$domain.ps1")
+}
+Import-Module (Join-Path $script:UsefulScriptsRoot 'git\New-GitWorktree.psm1') -Scope Local -Force
 
 function Get-UsefulScriptInfo {
-    <# .SYNOPSIS Returns summary of imported UsefulScripts child modules, functions, and aliases. #>
-    $repoRoot = $script:UsefulScripts_Root
-
-    $functions = Get-Command -CommandType Function | Where-Object {
-        $_.Module -and $_.Module.Path -like (Join-Path $repoRoot '*') -and $_.Module.Name -ne 'UsefulScripts'
-    } | Sort-Object -Property Name -Unique | Select-Object -ExpandProperty Name
-
-    $aliases = Get-Command -CommandType Alias | Where-Object {
-        $_.Module -and $_.Module.Path -like (Join-Path $repoRoot '*') -and $_.Module.Name -ne 'UsefulScripts'
-    } | Sort-Object -Property Name -Unique | Select-Object -ExpandProperty Name
-
-    [PSCustomObject]@{
-        RepoRoot       = $repoRoot
-        ModuleRoot     = $script:UsefulScripts_ModuleRoot
-        LoadedSubFiles = $script:UsefulScripts_ImportedModules
-        FunctionCount  = $functions.Count
-        AliasCount     = $aliases.Count
-        Functions      = $functions
-        Aliases        = $aliases
+    <#
+    .SYNOPSIS
+    Returns the loaded version, source paths and exported command names.
+    #>
+    [CmdletBinding()]
+    param()
+    $manifest = Import-PowerShellDataFile (Join-Path $script:UsefulScriptsModuleRoot 'UsefulScripts.psd1')
+    [pscustomobject]@{
+        Version = $manifest.ModuleVersion
+        RepoRoot = $script:UsefulScriptsRoot
+        ModuleRoot = $script:UsefulScriptsModuleRoot
+        FunctionCount = $manifest.FunctionsToExport.Count
+        AliasCount = $manifest.AliasesToExport.Count
+        Functions = $manifest.FunctionsToExport
+        Aliases = $manifest.AliasesToExport
     }
 }
 
-$functionsToExport = @('Get-UsefulScriptInfo')
-if ($script:UsefulScripts_FunctionsToExport) {
-    $functionsToExport += $script:UsefulScripts_FunctionsToExport
+function Get-UsefulScriptCommand {
+    <#
+    .SYNOPSIS
+    Discovers commands, parameters and preview support without executing workflows.
+    #>
+    [CmdletBinding()]
+    param([string]$Name = '*')
+    $manifest = Import-PowerShellDataFile (Join-Path $script:UsefulScriptsModuleRoot 'UsefulScripts.psd1')
+    foreach ($commandName in $manifest.FunctionsToExport | Where-Object { $_ -like $Name }) {
+        $command = Get-Command $commandName -CommandType Function -ErrorAction Stop
+        [pscustomobject]@{
+            Name = $commandName
+            Synopsis = (Get-Help $commandName).Synopsis
+            SupportsWhatIf = $command.Parameters.ContainsKey('WhatIf')
+            Parameters = @($command.Parameters.Keys | Where-Object {
+                $_ -notin [System.Management.Automation.PSCmdlet]::CommonParameters -and
+                $_ -notin [System.Management.Automation.PSCmdlet]::OptionalCommonParameters
+            })
+        }
+    }
 }
-$functionsToExport = $functionsToExport | Sort-Object -Unique
 
-$aliasesToExport = @()
-if ($script:UsefulScripts_AliasesToExport) {
-    $aliasesToExport += $script:UsefulScripts_AliasesToExport | Sort-Object -Unique
-}
-
-Export-ModuleMember -Function $functionsToExport -Alias $aliasesToExport
+$manifest = Import-PowerShellDataFile (Join-Path $PSScriptRoot 'UsefulScripts.psd1')
+Export-ModuleMember -Function $manifest.FunctionsToExport -Alias $manifest.AliasesToExport
