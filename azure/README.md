@@ -1,151 +1,31 @@
-# James' Really Useful Azure Scripts
+# Azure and Kubernetes workflows
 
-The Azure scripts are designed to be used with the Azure CLI to simplify the approach to interfacing with Azure.
-
-## Table of Contents
-
-- [Table of Contents](#table-of-contents)
-- [General](#general)
-  - [Set-AzureSubscription](#set-azuresubscription)
-  - [Register-AzureCoreProviders](#register-azurecoreproviders)
-  - [Show-AzureQuotas](#show-azurequotas)
-  - [Resize-AzureQuotas](#resize-azurequotas)
-- [Kubernetes](#kubernetes)
-  - [Remove-FailedKubernetesPods](#remove-failedkubernetespods)
-  - [Update-ExistingAksServicePrincipal](#update-existingaksserviceprincipal)
-
----
-
-## General
-
-### [Set-AzureSubscription](./Set-AzureSubscription.psm1)
-
-Sets the current Azure subscription context.
+Requires Azure CLI, existing authentication/authorization, and for quota operations the preinstalled `quota` extension. No command logs in or installs extensions. With approval, install the extension using `az extension add --name quota`. Azure dynamic extension installation is disabled for helper invocations and the previous environment setting is restored afterward.
 
 ```powershell
-Set-AzureSubscription -AzureConfig @{ subscription = '00000000-0000-0000-0000-000000000000' }
+Register-AzureCoreProviders -SubscriptionId $subscription -WhatIf
+Get-AzureQuota -SubscriptionId $subscription -Locations eastus,westeurope -Type Compute
+Resize-AzureQuotas -SubscriptionId $subscription -Locations eastus -Type Compute -Family standardDSv3Family -Quota 20 -WhatIf
+Test-AzureDeployment -SubscriptionId $subscription -ResourceGroup app-dev -TemplateFile .\main.json -ParameterFile .\dev.parameters.json
 ```
 
-### [Register-AzureCoreProviders](./Register-AzureCoreProviders.psm1)
+All commands use explicit per-command subscription scope. The only command that changes Azure CLI's default is **`Set-AzureSubscription`**, which supports `-SubscriptionId` or the legacy `-AzureConfig @{ subscription = '...' }`. Use Azure subscription IDs for quota scopes.
 
-Registers the core Azure resource providers required for most Azure services. This is useful when setting up a new Azure subscription or when certain resource providers are not registered.
+Provider registration fetches provider states **once**, skips registered providers and waits for requested registrations. Defaults are now a minimal Compute/Network/Storage/KeyVault/Insights set; use `-CoreProviders` to select others. The old broad, parallel registration list is deliberately retired.
 
-If no core providers are provided, the following will be registered by default:
+`Get-AzureQuota` and compatibility wrapper `Show-AzureQuotas` return objects with `Family`, `DisplayName`, `Location`, `Limit`, `Scope`. Add `Format-Table` yourself. All previous quota type mappings are shared by reads and updates. Unsupported types, missing extensions, invalid responses and CLI failures terminate the command. Quota increases are confirmed, only submitted when greater than the existing limit, and return `Submitted`, **not** an approval/completion claim. Service/provider availability and request approval are controlled by Azure. Quota submission passes the extension's explicit `--no-wait true` value.
 
-```markdown
-# Management Resource Providers
+Deployment validation runs `az deployment group validate` followed by `what-if --no-pretty-print` and returns the preview JSON object. It never deploys. Both phases pass `--no-prompt true`; missing required parameters fail rather than waiting for interactive input captured by an agent. Use JSON ARM templates without additional tooling, or preinstall Bicep using the documented Azure CLI setup; the helper checks `az bicep version` before Bicep input. Validation/what-if contact Azure, require permissions and may return sensitive resource properties; review before sharing. Only resource-group scope is wrapped; use Azure CLI directly for other deployment scopes and advanced parameter options.
 
-"Microsoft.Advisor",
-"Microsoft.CustomProviders",
-"Microsoft.GuestConfiguration",
-"Microsoft.ManagedServices",
-"Microsoft.Management",
-"Microsoft.PolicyInsights",
-"Microsoft.Quota",
-"Microsoft.RecoveryServices",
-"Microsoft.ResourceHealth",
-"Microsoft.ResourceNotifications",
-"Microsoft.SaaS",
-"Microsoft.SaaSHub",
-"Microsoft.ServiceLinker",
-
-# Identity Resource Providers
-
-"Microsoft.ManagedIdentity",
-
-# Monitoring Resource Providers
-
-"Microsoft.AlertsManagement",
-"Microsoft.ChangeAnalysis",
-"Microsoft.Insights",
-"Microsoft.Monitor",
-"Microsoft.OperationalInsights",
-"Microsoft.OperationsManagement",
-
-# Security Resource Providers
-
-"Microsoft.DataProtection",
-"Microsoft.KeyVault",
-"Microsoft.Security",
-"Microsoft.SecurityCopilot",
-"Microsoft.SecurityInsights",
-
-# Networking Resource Providers
-
-"Microsoft.Cdn",
-"Microsoft.Network",
-
-# Integration Resource Providers
-
-"Microsoft.ApiManagement",
-"Microsoft.EventGrid",
-"Microsoft.EventHub",
-"Microsoft.ServiceBus",
-
-# Compute/Container Resource Providers
-
-"Microsoft.App",
-"Microsoft.Compute",
-"Microsoft.ContainerRegistry",
-"Microsoft.ContainerService",
-"Microsoft.DesktopVirtualization",
-"Microsoft.Maintenance",
-"Microsoft.Web",
-
-# AI/ML Resource Providers
-
-"Microsoft.CognitiveServices",
-"Microsoft.MachineLearningServices",
-"Microsoft.Search",
-
-# Data Resource Providers
-
-"Microsoft.DocumentDB",
-"Microsoft.Sql",
-"Microsoft.Storage",
-
-# Developer Tools Resource Providers
-
-"Microsoft.AppConfiguration",
-"Microsoft.CloudShell"
-```
+## Failed pod cleanup
 
 ```powershell
-Register-AzureCoreProviders -CoreProviders @("Microsoft.Compute", "Microsoft.Network", "Microsoft.Storage")
+Remove-FailedKubernetesPods -Context dev-cluster -Namespace app -WhatIf
+Remove-FailedKubernetesPods -Context dev-cluster -AllNamespaces -WhatIf
 ```
 
-### [Show-AzureQuotas](./Show-AzureQuotas.psm1)
+Requires `kubectl` and its configured credentials. Context is mandatory, namespace defaults to `default`, and all namespaces is explicit. Confirmation is required. It only deletes pods selected by `status.phase=Failed`; it does not switch the current context.
 
-Shows the current Azure quotas for a given subscription, location, and resource type. The output will be a table showing the current usage and limits for each quota family.
+## Retired AKS secret reset
 
-```powershell
-Show-AzureQuotas -SubscriptionId '00000000-0000-0000-0000-000000000000' -Locations 'eastus2' -Type 'Compute'
-```
-
-### [Resize-AzureQuotas](./Resize-AzureQuotas.psm1)
-
-Resizes the Azure quotas for a given subscription, location, and resource type. This will submit a request to increase the quota limits for each family to the specified new limit.
-
-```powershell
-Resize-AzureQuotas -SubscriptionId '00000000-0000-0000-0000-000000000000' -Locations 'eastus2' -Type 'Compute' -Family 'Standard_DSv3_Family' -Quota 20
-```
-
-## Kubernetes
-
-### [Remove-FailedKubernetesPods](./kubernetes/Remove-FailedKubernetesPods.psm1)
-
-Removes all failed pods, from all namespaces, within a Kubernetes cluster.
-
-```powershell
-Remove-FailedKubernetesPods
-```
-
-### [Update-ExistingAksServicePrincipal](./kubernetes/Update-ExistingAksServicePrincipal.psm1)
-
-Resets the service principal for an existing Azure Kubernetes Service Principal, and updates the service principal's permissions to allow access to the cluster.
-
-This follows the [Azure documentation for resetting an existing service principal](https://docs.microsoft.com/en-us/azure/aks/update-credentials#reset-the-existing-service-principal-credential).
-
-```powershell
-Update-ExistingAksServicePrincipal -ResourceGroupName $resourceGroupName -ClusterName $clusterName
-```
+`Update-ExistingAksServicePrincipal` has been removed. Rotating a directory secret and then updating AKS is not transactional, can invalidate credentials used elsewhere, and exposes a secret to a child process. Prefer [AKS managed identity](https://learn.microsoft.com/azure/aks/use-managed-identity). For legacy service-principal clusters, follow the explicit [Azure credential rotation procedure](https://learn.microsoft.com/azure/aks/update-credentials) with an approved recovery plan instead of an opaque helper.

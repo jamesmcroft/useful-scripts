@@ -1,148 +1,44 @@
-# James's Really Useful Git Scripts
+# Git workflows
 
-A collection of scripts useful when working with Git repositories.
-
-## Table of Contents
-
-- [Table of Contents](#table-of-contents)
-- [Get-AllGitRepos](#get-allgitrepos)
-- [Sync-AllGitRepos](#sync-allgitrepos)
-- [Update-GitIndex](#update-gitindex)
-- [New-GitBranch](#new-gitbranch)
-- [New-GitWorktree](#new-gitworktree)
-- [Merge-GitBranch](#merge-gitbranch)
-- [Merge-GitMain](#merge-gitmain)
-- [Undo-GitCommit](#undo-gitcommit)
-- [Remove-GitBranches](#remove-gitbranches)
-
----
-
-## [Get-AllGitRepos](./Get-AllGitRepos.psm1)
-
-Performs a fetch of all Git repositories in the current directory and its subdirectories. This is useful if you are working with multiple Git repositories in a single project (e.g., a repo-per-microservice setup) and want to ensure all repositories are up-to-date.
+Load `UsefulScripts\UsefulScripts.psd1`. Git is required only when executing a Git workflow; repository discovery itself is filesystem-only.
 
 ```powershell
-Get-AllGitRepos
+Find-GitRepository -Path C:\src -Depth 2
+Get-GitRepositoryStatus -Path C:\src\app
+Get-AllGitRepos -Path C:\src -WhatIf
+Sync-AllGitRepos -Path C:\src
+Set-GitConfig -Path C:\src -GitConfig @{ user = 'Example'; email = 'dev@example.invalid' }
 ```
 
-Alternatively, you can use the alias `gitget`:
+Discovery includes `.git` directories **and files** (linked worktrees/submodules), includes the root when it is a repository, and stops descending there. Depth is the number of directory levels below the root. Dependency/build directories and directory symlinks are skipped. Errors accessing directories are not hidden. Paths are literal; the caller's location is preserved. Batch workflows stop on the first failure; earlier repositories may already have completed.
+
+`Get-AllGitRepos` (`gitget`) retains its legacy name but **fetches**: one `fetch --all --prune` per discovered checkout, without force-updating tags. `Sync-AllGitRepos` (`gitsync`) refuses dirty/detached checkouts, requires upstreams and uses `pull --ff-only`. Neither command stages, commits or stashes changes. `Get-GitRepositoryStatus` requires an initial commit and returns `Path`, `Branch`, `Detached`, `Commit`, `Dirty` and porcelain `Changes`.
+
+## Branch and worktree workflows
 
 ```powershell
-gitget
+New-GitBranch -Branch feature/example -Path C:\src\app -WhatIf
+New-GitBranch -Branch feature/example -Path C:\src\app -Publish
+New-GitWorktree -Branch feature/isolated -Path C:\src\app
+Merge-GitBranch -Branch main -Path C:\src\app
+Merge-GitMain -Path C:\src\app
 ```
 
-## [Sync-AllGitRepos](./Sync-AllGitRepos.psm1)
+Branch creation fetches the explicit remote/base (defaults `origin`/`main`), creates from the fetched commit, and does not change local `main`. Publishing is **opt-in**. `Merge-GitBranch` fetches and merges that commit into the current clean, attached branch without switching branches. Merge conflicts throw and remain for manual resolution; there is no automatic abort, force push or hidden stash.
 
-Fetches and pulls all Git repositories in the current directory and its subdirectories. This script is useful for synchronizing multiple repositories with their remote counterparts, ensuring that all local branches are up-to-date.
+`New-GitWorktree` (`gitworktree`) preserves its string-path result and sibling `<original-repo>-worktrees/<branch-with-slashes-replaced>` layout. It uses freshly fetched remote `main`, never a stale local ref; use `-MainBranch` and `-Remote` for other bases. Existing branches/paths and folder-name collisions are rejected. The source checkout, its changes and caller location remain untouched; nothing is pushed. `-WhatIf` validates local state without fetching or creating anything.
+
+## Explicit high-impact operations
 
 ```powershell
-Sync-AllGitRepos
+Undo-GitCommit -WhatIf                  # gitundo: soft reset; retains ALL file content
+Remove-GitBranches -BaseBranch main -WhatIf  # gitprune
+Remove-GitBranches -BaseBranch main -DryRun  # structured candidate objects
+Update-GitIndex -Path C:\src\app -WhatIf
 ```
 
-Alternatively, you can use the alias `gitsync`:
+Undo uses `reset --soft HEAD~1`, never `--hard`. Use it for **unpublished history**; use standard `git revert` to undo a published change. Initial commits cannot be undone by this helper.
 
-```powershell
-gitsync
-```
+Cleanup uses existing local merged state and does **not** fetch implicitly. Fetch first when needed. It protects the requested base, main/master/develop by default, and branches checked out in **any** linked worktree. There is no guessed fallback from `main` to `master`; a missing base is an error. Deletion uses `branch -d`. Candidates are literal refs under `refs/heads/`, so detached HEAD displays and tag name collisions cannot become deletion targets. Ancestry is rechecked against the selected base immediately before deletion. Process-local upstream overrides make Git's own `branch -d` use that same base, retaining Git's worktree/ref checks even when the current checkout or a candidate's stored upstream is behind. Stored configuration is unchanged. This requires Git 2.31+ (`--config-env` support). The legacy first positional argument is still the base branch: `gitprune master -Path C:\src\project -DryRun`.
 
-## [Update-GitIndex](./Update-GitIndex.psm1)
-
-Updates the Git index for all repositories in the current directory and its subdirectories. This script is useful for ensuring that the index is up-to-date with the latest changes in the working directory, especially after making changes to files or directories.
-
-```powershell
-Update-GitIndex
-```
-
-## [New-GitBranch](./New-GitBranch.psm1)
-
-Creates a new Git branch based on the main branch. This script simplifies the process of creating a new branch from main by allowing you to specify the branch name, ensuring the main branch is up-to-date, and creating and swapping to the new branch in one command.
-
-```powershell
-New-GitBranch -Branch "feature/new-feature"
-```
-
-## [New-GitWorktree](./New-GitWorktree.psm1)
-
-Creates a new local branch and worktree from the latest `main` on `origin`, fetching it first. Run it anywhere inside a repository, or specify the repository with `-Path`:
-
-```powershell
-New-GitWorktree -Branch "u/jamescroft/refactor-this-thing" -Path "C:\src\new-project"
-```
-
-For this example, the worktree is created at `C:\src\new-project-worktrees\u-jamescroft-refactor-this-thing`. Worktrees always sit in a sibling `<repo>-worktrees` directory, with `/` in branch names replaced by `-`. Running the command from an existing linked worktree still uses the original repository's sibling directory.
-
-Alternatively, use the alias `gitworktree` from inside the repository:
-
-```powershell
-gitworktree "u/jamescroft/refactor-this-thing"
-```
-
-Use `-MainBranch` and `-Remote` when the base branch or remote differs:
-
-```powershell
-New-GitWorktree -Branch "feature/new-feature" -MainBranch "master" -Remote "upstream"
-```
-
-The command returns the absolute worktree path. Your current location, branch, local `main`, and uncommitted changes remain unchanged. To enter the worktree immediately:
-
-```powershell
-Set-Location (gitworktree "u/jamescroft/refactor-this-thing")
-```
-
-For safety, existing local branches and destination paths are rejected rather than reused or overwritten, including collisions between branch names such as `feature/example` and `feature-example`. Invalid branch names and folder names are rejected. A failed fetch stops creation instead of using a stale local branch. Git arguments are passed directly, not evaluated as shell commands. Nothing is pushed, and the new branch does not track the base branch; publish it explicitly when ready:
-
-```powershell
-git push -u origin HEAD
-```
-
-## [Merge-GitBranch](./Merge-GitBranch.psm1)
-
-Merges the specified branch into the current branch. This script simplifies the process of merging branches by allowing you to specify the branch name and whether to perform a fast-forward merge.
-
-```powershell
-Merge-GitBranch -Branch "feature-branch"
-```
-
-## [Merge-GitMain](./Merge-GitBranch.psm1)
-
-Merges the current branch with the `main` branch. This script is useful for keeping your feature branches up-to-date with the latest changes from the main branch.
-
-```powershell
-Merge-GitMain
-```
-
-Alternatively, you can use the alias `gitupdate`:
-
-```powershell
-gitupdate
-```
-
-## [Undo-GitCommit](./Undo-GitCommit.psm1)
-
-Performs a hard reset to the previous commit, effectively undoing the last commit. This script is useful when you need to quickly revert a commit without affecting the working directory.
-
-> [!WARNING] This will discard all changes made in the last commit, so use it with caution.
-
-```powershell
-Undo-GitCommit
-```
-
-Alternatively, you can use the alias `gitundo`:
-
-```powershell
-gitundo
-```
-
-## [Remove-GitBranches](./Remove-GitBranches.psm1)
-
-Prunes local branches that have already been merged into your base branch (defaults to `main`), skipping protected branches and the one you are currently on.
-
-```powershell
-Remove-GitBranches
-```
-
-Alternatively, you can use the alias `gitprune`:
-
-```powershell
-gitprune
-```
+`Update-GitIndex` is retained only for intentionally reapplying ignore rules. It rebuilds the index and stages **all** working changes across discovered repositories; preview and inspect carefully. Use standard `git add` for everyday staging.

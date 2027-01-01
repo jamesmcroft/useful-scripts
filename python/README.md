@@ -1,72 +1,22 @@
-# James's Really Useful Python Scripts
-
-A collection of scripts useful when working with Python projects and applications.
-
-## Table of Contents
-
-- [Table of Contents](#table-of-contents)
-- [New-PythonEnvironment](#new-pythonenvironment)
-- [Restart-PythonEnvironment](#restart-pythonenvironment)
-- [Find-PythonDependencyIssues](#find-pythondependencyissues)
-- [Update-PythonEnvironmentPackages](#update-pythonenvironmentpackages)
-
----
-
-## [New-PythonEnvironment](./New-PythonEnvironment.psm1)
-
-Creates a new Python virtual environment in the current directory. This script simplifies the process of setting up a new Python environment `.venv`, automatically activating it, installing any required packages from a `requirements.txt` file if it exists.
-
-> [!NOTE]
-> If the `.venv` already exists, the script will not overwrite it. Instead, it will activate the existing environment.
+# Python workflows
 
 ```powershell
-New-PythonEnvironment
-```
-
-Alternatively, you can use the alias `pyenv`:
-
-```powershell
-pyenv
-```
-
-## [Restart-PythonEnvironment](./Restart-PythonEnvironment.psm1)
-
-Restarts the current Python virtual environment by deactivating it and then activating it again. This is useful for refreshing the environment after making changes to the `requirements.txt` file or other configuration files.
-
-```powershell
+$environment = New-PythonEnvironment -Path .
+& $environment.Python -m unittest discover
+New-PythonEnvironment -InstallRequirements -RequireHashes -WhatIf
+Update-PythonEnvironmentPackages -Requirements requirements.lock -RequireHashes
+Find-PythonDependencyIssues
 Restart-PythonEnvironment
 ```
 
-Alternatively, you can use the alias `pyrestart`:
+All project operations use `.venv/Scripts/python.exe` on Windows or `.venv/bin/python` elsewhere, never bare `pip` or an unrelated global environment. Creating a venv requires `python` on Windows or `python3` on Unix on PATH (or `-Python` with a specific interpreter). Dependency discovery uses the same platform-aware default. Explicit interpreter paths are resolved literally, including bracketed folders. Existing valid environments are reused; malformed existing directories fail rather than being removed/replaced.
 
-```powershell
-pyrestart
-```
+Activation is **not performed**. Returned objects include the exact interpreter path, `Status = Ready`, `Activated = false`. This survives agents' separate shell processes and avoids changing the user's PATH/session. `Restart-PythonEnvironment` (`pyrestart`) is a compatibility name for resolving that interpreter, not resetting or deleting the environment. Activate manually in an interactive shell if desired.
 
-## [Find-PythonDependencyIssues](./Find-PythonDependencyIssues.psm1)
+Requirements installation is opt-in via `-InstallRequirements` during creation or the explicit update command. Missing files and pip errors terminate the operation. Pip installation is noninteractive, followed by `pip check`; use `-RequireHashes` with a complete hash-pinned lockfile for CI. Package installation/build backends can execute code. Environment creation and installs support `-WhatIf`; no tooling is installed at import. The locator requires `pyvenv.cfg`, and every pip invocation includes `--require-virtualenv`, so a damaged environment cannot fall back to installing packages into the base interpreter.
 
-Checks the active environment for dependency conflicts and lists outdated packages so you can keep the project healthy.
+Diagnostics runs `pip check` then returns `pip list --outdated --format=json` package objects. Outdated discovery contacts configured package indexes; conflicts fail rather than looking like a clean report.
 
-```powershell
-Find-PythonDependencyIssues
-```
+`-RemoveExtras` deliberately errors **before any install or uninstall**. A textual requirements list cannot safely classify transitive dependencies, includes, markers, extras, editable/VCS sources or normalized package names. Use an explicitly installed [uv](https://docs.astral.sh/uv/) `uv sync --locked` or [pip-tools](https://pip-tools.readthedocs.io/) `pip-sync` with a reviewed lockfile for exact reconciliation; this repository no longer reinvents their resolver.
 
-Alternatively, you can use the alias `pydeps`:
-
-```powershell
-pydeps
-```
-
-## [Update-PythonEnvironmentPackages](./Update-PythonEnvironmentPackages.psm1)
-
-Installs dependencies from `requirements.txt` and optionally removes packages not declared there, keeping the environment aligned with the lock file.
-
-```powershell
-Update-PythonEnvironmentPackages -RemoveExtras
-```
-
-Alternatively, you can use the alias `pyreconcile`:
-
-```powershell
-pyreconcile -RemoveExtras
-```
+Legacy aliases remain `pyenv`, `pyrestart`, `pydeps`, `pyreconcile`.

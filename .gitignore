@@ -1,0 +1,3 @@
+artifacts/
+.venv/
+node_modules/

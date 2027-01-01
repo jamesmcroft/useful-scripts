@@ -29,6 +29,10 @@ BeforeAll {
     Invoke-TestGit -Arguments @('-C', $seedPath, 'remote', 'add', 'origin', $remotePath) | Out-Null
     Invoke-TestGit -Arguments @('-C', $seedPath, 'push', 'origin', 'main') | Out-Null
     Invoke-TestGit -Arguments @('clone', $remotePath, $repoPath) | Out-Null
+    # Git canonicalizes ancestor symlinks (notably /var -> /private/var on macOS).
+    $repoPath = Invoke-TestGit -Arguments @('-C', $repoPath, 'rev-parse', '--show-toplevel')
+    $fixtureRoot = Split-Path -Parent $repoPath
+    $worktreeParent = Join-Path $fixtureRoot 'new-project-worktrees'
     $initialCommit = Invoke-TestGit -Arguments @('-C', $repoPath, 'rev-parse', 'HEAD')
 
     Invoke-TestGit -Arguments @('-C', $seedPath, 'commit', '--allow-empty', '-m', 'Latest remote main') | Out-Null
@@ -151,6 +155,18 @@ Describe 'New-GitWorktree' {
         { New-GitWorktree -Branch 'not-a-repo' -Path $fixtureRoot 2>$null } | Should -Throw '*non-bare Git repository*'
         { New-GitWorktree -Branch 'bare-repo' -Path $remotePath 2>$null } | Should -Throw '*non-bare Git repository*'
         { New-GitWorktree -Branch 'missing-path' -Path (Join-Path $fixtureRoot 'missing') } | Should -Throw
+    }
+
+    It 'does not fetch or create branches or paths during WhatIf' {
+        Invoke-TestGit -Arguments @('-C', $repoPath, 'fetch', 'origin', 'main') | Out-Null
+        $before = Invoke-TestGit -Arguments @('-C', $repoPath, 'rev-parse', 'FETCH_HEAD')
+        $fetchHeadPath = Join-Path $repoPath '.git\FETCH_HEAD'
+        $modifiedBefore = (Get-Item -LiteralPath $fetchHeadPath).LastWriteTimeUtc
+        New-GitWorktree -Branch 'feature/preview-only' -Path $repoPath -WhatIf
+        (Invoke-TestGit -Arguments @('-C', $repoPath, 'rev-parse', 'FETCH_HEAD')) | Should -Be $before
+        (Get-Item -LiteralPath $fetchHeadPath).LastWriteTimeUtc | Should -Be $modifiedBefore
+        Test-Path -LiteralPath (Join-Path $worktreeParent 'feature-preview-only') | Should -BeFalse
+        @(Invoke-TestGit -Arguments @('-C', $repoPath, 'branch', '--format=%(refname:short)')) | Should -Not -Contain 'feature/preview-only'
     }
 
     It 'is automatically exported by the UsefulScripts meta module' {
