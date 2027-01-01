@@ -1,10 +1,9 @@
 # Migrating from 0.1 to 1.0
 
-This release intentionally changes unsafe defaults and requires **PowerShell 7.4+**.
-Keep an old checkout if Windows PowerShell 5.1 remains a hard requirement.
+This release intentionally changes unsafe defaults and requires **PowerShell 7.4+**. Keep an old checkout if Windows PowerShell 5.1 remains a hard requirement.
 
 | Previous behavior | v1 replacement/action |
-|---|---|
+| --- | --- |
 | Recursive import of arbitrary sibling `.psm1` files, hidden import failures | Fixed domain list, explicit manifest exports, fail-fast import |
 | Copy just `UsefulScripts` and lose sibling implementations | Run `Export-UsefulScriptsModule`, then install the resulting standalone folder |
 | Individually import most domain `.psm1` files | Import the main manifest; domains are consolidated `.ps1` implementation files |
@@ -34,12 +33,6 @@ Keep an old checkout if Windows PowerShell 5.1 remains a hard requirement.
 | `pyrestart` deactivates/activates through nonexistent scripts | Resolves existing interpreter without touching caller state |
 | `pyreconcile -RemoveExtras` removes inferred transitive dependencies | Switch errors before mutation; use uv/pip-tools lockfile sync |
 
-Existing command names and aliases remain unless explicitly removed above.
-Unapproved legacy verbs (`Sync`, `Undo`, `Inspect`) are retained for profile
-compatibility, so PowerShell can warn about them on import. Use `-DisableNameChecking`
-if that warning is unwanted; private functions are not exported.
+Existing command names and aliases remain unless explicitly removed above. Unapproved legacy verbs (`Sync`, `Undo`, `Inspect`) are retained for profile compatibility, so PowerShell can warn about them on import. Use `-DisableNameChecking` if that warning is unwanted; private functions are not exported.
 
-For automation, update output consumers to accept objects, handle terminating
-errors and avoid parameterless high-impact operations. Use `-WhatIf` first;
-`-Confirm:$false` is appropriate only after a human/policy has approved the exact
-operation. The module does not interpret an agent invoking it as blanket approval.
+For automation, update output consumers to accept objects, handle terminating errors and avoid parameterless high-impact operations. Use `-WhatIf` first; `-Confirm:$false` is appropriate only after a human/policy has approved the exact operation. The module does not interpret an agent invoking it as blanket approval.

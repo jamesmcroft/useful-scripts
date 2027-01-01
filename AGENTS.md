@@ -1,7 +1,6 @@
-# AGENTS.md - Useful Scripts (Codex Agent Guide)
+# AGENTS.md - Useful Scripts
 
-> **Purpose**
-> This file is the single source of truth for how OpenAI Codex-powered agents should read, modify, generate, and review code in this repository.
+> **Purpose** This file is the single source of truth for how agents should read, modify, generate, and review code in this repository.
 
 ---
 
@@ -30,12 +29,7 @@
 3. **Idempotency**: Scripts should be safe to run multiple times without causing unintended side effects.
 4. **Modularity**: Scripts should be modular and reusable, avoiding duplication of code.
 
-The runtime baseline is PowerShell 7.4+. Keep the manifest's explicit public exports
-and loader's fixed domain list synchronized. Put native invocations behind the private
-checked process helper (except the independently supported worktree module, which checks
-exit codes itself). Use structured output, terminating failures, explicit dependency
-checks and `SupportsShouldProcess` for target mutations. Do not silently install tools.
-Run `tools/Test.ps1` for the parser, configured analyzer rules and offline Pester suite.
+The runtime baseline is PowerShell 7.4+. Keep the manifest's explicit public exports and loader's fixed domain list synchronized. Put native invocations behind the private checked process helper (except the independently supported worktree module, which checks exit codes itself). Use structured output, terminating failures, explicit dependency checks and `SupportsShouldProcess` for target mutations. Do not silently install tools. Run `tools/Test.ps1` for the parser, configured analyzer rules and offline Pester suite.
 
 ## 2) PowerShell Standards
 
